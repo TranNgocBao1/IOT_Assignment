@@ -1,0 +1,7 @@
+# Theme cho ui_app.py, cùng bảng màu với trang web Node M (web_page.h).
+# Streamlit đọc file này khi chạy từ thư mục gateway/ (run_gateway.bat ui đã cd vào đây).
+[theme]
+primaryColor = "#1F7A70"
+backgroundColor = "#EAF6F6"
+secondaryBackgroundColor = "#DDF3EF"
+textColor = "#264653"
