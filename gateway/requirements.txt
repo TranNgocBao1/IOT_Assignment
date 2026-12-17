@@ -1,0 +1,9 @@
+requests>=2.31
+paho-mqtt>=2.0
+python-dotenv>=1.0
+flask>=3.0
+# ui_app.py dùng st.fragment(run_every), st.container(horizontal=True),
+# st.metric(border=..., delta_arrow=...), st.button(width="stretch"): cần bản mới.
+# Đã chạy thử OK với 1.68.0; bản 1.30 thiếu các API trên.
+streamlit>=1.68
+pandas>=2.0

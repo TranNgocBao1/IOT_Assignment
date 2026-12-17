@@ -1,0 +1,4 @@
+# Thư viện để chạy test (pytest). Cài: pip install -r requirements-dev.txt
+# Đã gồm luôn thư viện chạy gateway (requirements.txt).
+-r requirements.txt
+pytest>=8.0
