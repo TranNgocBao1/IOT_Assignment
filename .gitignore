@@ -10,6 +10,7 @@ gateway/.env
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 venv/
 
@@ -19,3 +20,13 @@ gateway/data/
 # Hệ điều hành
 .DS_Store
 Thumbs.db
+
+# Goi OTA da build (firmware/node_m/ota_release/*.bin)
+ota_release/*.bin
+
+# Cau hinh VS Code/PlatformIO theo may, ban xuat tai lieu, du lieu demo
+.vscode/
+firmware/node_s/node_m.code-workspace
+docs/*.docx
+docs/*.pdf
+gateway/data_demo/

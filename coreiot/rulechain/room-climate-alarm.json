@@ -1,0 +1,326 @@
+{
+  "ruleChain": {
+    "additionalInfo": {
+      "description": "Điều khiển quạt theo nhiệt độ + có người (T12) + cảnh báo nhiệt độ cao (T13). Sinh bởi tools/build_rulechain_json.py"
+    },
+    "name": "room-climate-alarm",
+    "type": "CORE",
+    "firstRuleNodeId": null,
+    "root": false,
+    "debugMode": false,
+    "configuration": null
+  },
+  "metadata": {
+    "firstNodeIndex": 0,
+    "nodes": [
+      {
+        "type": "org.thingsboard.rule.engine.profile.TbDeviceProfileNode",
+        "name": "Device Profile Node",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "persistAlarmRulesState": false,
+          "fetchAlarmRulesStateOnStart": false
+        },
+        "additionalInfo": {
+          "description": "Chạy Alarm rules của device profile (T13)",
+          "layoutX": 300,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbMsgTypeSwitchNode",
+        "name": "Message Type Switch",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "version": 0
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 550,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgTimeseriesNode",
+        "name": "Save Timeseries",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "defaultTTL": 0,
+          "skipLatestPersistence": false,
+          "useServerTs": false
+        },
+        "additionalInfo": {
+          "description": "Bắt buộc: thiếu node này dashboard trống",
+          "layoutX": 850,
+          "layoutY": 50
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgAttributesNode",
+        "name": "Save Client Attributes",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scope": "CLIENT_SCOPE",
+          "notifyDevice": false,
+          "sendAttributesUpdatedNotification": false,
+          "updateAttributesOnlyOnValueChange": true
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 850,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
+        "name": "Originator attributes",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "tellFailureIfAbsent": false,
+          "fetchToData": false,
+          "clientAttributeNames": [],
+          "sharedAttributeNames": [
+            "temp_on",
+            "temp_off",
+            "temp_alarm"
+          ],
+          "serverAttributeNames": [],
+          "latestTsKeyNames": [],
+          "getLatestValueWithTs": false
+        },
+        "additionalInfo": {
+          "description": "Lấy shared temp_on/temp_off/temp_alarm vào metadata (shared_*)",
+          "layoutX": 850,
+          "layoutY": 280
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "fan_on",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "// 01_filter_fan_on.js — Node \"Script\" (Filter) trong RuleChain: trả true khi cần BẬT quạt.\nvar rawOn = metadata.shared_temp_on;\nvar tempOn = (rawOn != null && rawOn != \"\") ? parseFloat(\"\" + rawOn) : 30;\n\n// Gói không có nhiệt độ (cảm biến lỗi, Node M bỏ key) => không quyết định gì.\nif (msg.temperature == null) {\n  return false;\n}\n// So cả bool lẫn chuỗi vì tùy cách gửi, giá trị có thể tới dưới dạng \"true\".\nvar occupied = (msg.occupied == true || msg.occupied == \"true\");\nvar fanOff   = (msg.fan_state == false || msg.fan_state == \"false\");\nreturn parseFloat(\"\" + msg.temperature) > tempOn && occupied && fanOff;\n",
+          "tbelScript": "// 01_filter_fan_on.js — Node \"Script\" (Filter) trong RuleChain: trả true khi cần BẬT quạt.\nvar rawOn = metadata.shared_temp_on;\nvar tempOn = (rawOn != null && rawOn != \"\") ? parseDouble(\"\" + rawOn) : 30;\n\n// Gói không có nhiệt độ (cảm biến lỗi, Node M bỏ key) => không quyết định gì.\nif (msg.temperature == null) {\n  return false;\n}\n// So cả bool lẫn chuỗi vì tùy cách gửi, giá trị có thể tới dưới dạng \"true\".\nvar occupied = (msg.occupied == true || msg.occupied == \"true\");\nvar fanOff   = (msg.fan_state == false || msg.fan_state == \"false\");\nreturn parseDouble(\"\" + msg.temperature) > tempOn && occupied && fanOff;\n"
+        },
+        "additionalInfo": {
+          "description": "01_filter_fan_on.js",
+          "layoutX": 1150,
+          "layoutY": 220
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "fan_off",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "// 02_filter_fan_off.js — Node \"Script\" (Filter): trả true khi cần TẮT quạt.\nvar rawOff = metadata.shared_temp_off;\nvar tempOff = (rawOff != null && rawOff != \"\") ? parseFloat(\"\" + rawOff) : 28;\n\nvar fanOn  = (msg.fan_state == true || msg.fan_state == \"true\");\nvar empty  = (msg.occupied == false || msg.occupied == \"false\");\nvar cooled = (msg.temperature != null && parseFloat(\"\" + msg.temperature) < tempOff);\n// Phòng trống thì tắt quạt để tiết kiệm điện, kể cả khi còn nóng.\nreturn fanOn && (cooled || empty);\n",
+          "tbelScript": "// 02_filter_fan_off.js — Node \"Script\" (Filter): trả true khi cần TẮT quạt.\nvar rawOff = metadata.shared_temp_off;\nvar tempOff = (rawOff != null && rawOff != \"\") ? parseDouble(\"\" + rawOff) : 28;\n\nvar fanOn  = (msg.fan_state == true || msg.fan_state == \"true\");\nvar empty  = (msg.occupied == false || msg.occupied == \"false\");\nvar cooled = (msg.temperature != null && parseDouble(\"\" + msg.temperature) < tempOff);\n// Phòng trống thì tắt quạt để tiết kiệm điện, kể cả khi còn nóng.\nreturn fanOn && (cooled || empty);\n"
+        },
+        "additionalInfo": {
+          "description": "02_filter_fan_off.js",
+          "layoutX": 1150,
+          "layoutY": 340
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "rpc_fan",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "// 03_transform_rpc_fan.js — Node \"Script\" (Transformation): biến telemetry thành lệnh RPC setFan.\nvar fanOn = (msg.fan_state == true || msg.fan_state == \"true\");\nvar newMsg = {\n  \"method\": \"setFan\",\n  \"params\": !fanOn\n};\nreturn { msg: newMsg, metadata: metadata, msgType: msgType };\n",
+          "tbelScript": "// 03_transform_rpc_fan.js — Node \"Script\" (Transformation): biến telemetry thành lệnh RPC setFan.\nvar fanOn = (msg.fan_state == true || msg.fan_state == \"true\");\nvar newMsg = {\n  \"method\": \"setFan\",\n  \"params\": !fanOn\n};\nreturn { msg: newMsg, metadata: metadata, msgType: msgType };\n"
+        },
+        "additionalInfo": {
+          "description": "03_transform_rpc_fan.js",
+          "layoutX": 1450,
+          "layoutY": 280
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "RPC call request",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "timeoutInSeconds": 60
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1750,
+          "layoutY": 280
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "alarm_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "// 04_filter_alarm.js — Điều kiện TẠO cảnh báo nhiệt độ cao\nvar rawAlarm = metadata.shared_temp_alarm;\nvar tempAlarm = (rawAlarm != null && rawAlarm != \"\") ? parseFloat(\"\" + rawAlarm) : 35;\nreturn msg.temperature != null && parseFloat(\"\" + msg.temperature) > tempAlarm;\n",
+          "tbelScript": "// 04_filter_alarm.js — Điều kiện TẠO cảnh báo nhiệt độ cao\nvar rawAlarm = metadata.shared_temp_alarm;\nvar tempAlarm = (rawAlarm != null && rawAlarm != \"\") ? parseDouble(\"\" + rawAlarm) : 35;\nreturn msg.temperature != null && parseDouble(\"\" + msg.temperature) > tempAlarm;\n"
+        },
+        "additionalInfo": {
+          "description": "04_filter_alarm.js",
+          "layoutX": 1150,
+          "layoutY": 460
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High temperature",
+          "severity": "MAJOR",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "JS",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature, \"temp_alarm\": metadata.shared_temp_alarm};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature, \"temp_alarm\": metadata.shared_temp_alarm};\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo alarm khi temperature > temp_alarm",
+          "layoutX": 1450,
+          "layoutY": 460
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "alarm_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "// 05_filter_alarm_clear.js — Điều kiện XÓA cảnh báo nhiệt độ cao\nvar rawAlarm = metadata.shared_temp_alarm;\nvar tempAlarm = (rawAlarm != null && rawAlarm != \"\") ? parseFloat(\"\" + rawAlarm) : 35;\nreturn msg.temperature != null && parseFloat(\"\" + msg.temperature) < tempAlarm - 1;\n",
+          "tbelScript": "// 05_filter_alarm_clear.js — Điều kiện XÓA cảnh báo nhiệt độ cao\nvar rawAlarm = metadata.shared_temp_alarm;\nvar tempAlarm = (rawAlarm != null && rawAlarm != \"\") ? parseDouble(\"\" + rawAlarm) : 35;\nreturn msg.temperature != null && parseDouble(\"\" + msg.temperature) < tempAlarm - 1;\n"
+        },
+        "additionalInfo": {
+          "description": "05_filter_alarm_clear.js",
+          "layoutX": 1150,
+          "layoutY": 580
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High temperature",
+          "scriptLang": "JS",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature, \"temp_alarm\": metadata.shared_temp_alarm};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature, \"temp_alarm\": metadata.shared_temp_alarm};\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa alarm khi temperature < temp_alarm - 1",
+          "layoutX": 1450,
+          "layoutY": 580
+        }
+      }
+    ],
+    "connections": [
+      {
+        "fromIndex": 0,
+        "toIndex": 1,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 2,
+        "type": "Post telemetry"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 3,
+        "type": "Post attributes"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 4,
+        "type": "Post telemetry"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 8,
+        "type": "RPC Request to Device"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 5,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 6,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 5,
+        "toIndex": 7,
+        "type": "True"
+      },
+      {
+        "fromIndex": 6,
+        "toIndex": 7,
+        "type": "True"
+      },
+      {
+        "fromIndex": 7,
+        "toIndex": 8,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 9,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 9,
+        "toIndex": 10,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 11,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 11,
+        "toIndex": 12,
+        "type": "True"
+      }
+    ],
+    "ruleChainConnections": null
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "folders": [
+    { "name": "Gateway (Python)", "path": "gateway" },
+    { "name": "room-climate-iot (PlatformIO: yolo_uno_gh, node_s)", "path": "." }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.pio": true,
+      "**/__pycache__": true,
+      "**/.pytest_cache": true
+    },
+    "search.exclude": {
+      "**/.venv": true,
+      "gateway/data": true
+    }
+  }
+}

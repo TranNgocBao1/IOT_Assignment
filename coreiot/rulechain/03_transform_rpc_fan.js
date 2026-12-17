@@ -1,13 +1,7 @@
-// =============================================================================
-// 03_transform_rpc_fan.js — Node "Script" (Transformation) biến telemetry thành
-// lệnh RPC, đặt trước node "RPC call request".
-//
-// Dùng 2 bản: một bản params = true (sau nhánh BẬT), một bản params = false
-// (sau nhánh TẮT). Node "RPC call request" yêu cầu msg có dạng
-//   {"method": "...", "params": ...}
-// =============================================================================
+// 03_transform_rpc_fan.js — Node "Script" (Transformation): biến telemetry thành lệnh RPC setFan.
+var fanOn = (msg.fan_state == true || msg.fan_state == "true");
 var newMsg = {
-  method: "setFan",
-  params: true      // TODO[M5-B]: bản cho nhánh TẮT đổi thành false
+  "method": "setFan",
+  "params": !fanOn
 };
 return { msg: newMsg, metadata: metadata, msgType: msgType };

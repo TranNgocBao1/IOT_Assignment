@@ -1,6 +1,4 @@
-// =============================================================================
-// ota.h — Cập nhật firmware qua mạng từ CoreIOT (module M6, T14 = 2.0 điểm)
-// =============================================================================
+// ota.h — Cập nhật firmware qua mạng từ CoreIOT
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -14,3 +12,5 @@ void otaOnConnected();                           // gọi khi MQTT vừa kết n
 void otaOnFirmwareInfo(JsonObjectConst shared);  // nhận fw_title, fw_version, fw_size, fw_checksum...
 void otaOnChunk(int chunkIndex, const uint8_t* data, size_t len);
 OtaState otaState();
+bool otaBusy();                                  // đang tải / kiểm tra / ghi firmware
+uint8_t otaProgressPct();                        // 0..100 theo số byte đã nhận / fw_size

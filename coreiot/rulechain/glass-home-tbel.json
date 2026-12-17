@@ -1,0 +1,920 @@
+{
+  "ruleChain": {
+    "additionalInfo": {
+      "description": "Nhà kính: điều khiển cửa mái/quạt/sưởi qua setClimate (T12) + 7 cảnh báo (T13). Sinh bởi tools/build_glasshome_json.py"
+    },
+    "name": "glass-home",
+    "type": "CORE",
+    "firstRuleNodeId": null,
+    "root": false,
+    "debugMode": false,
+    "configuration": null
+  },
+  "metadata": {
+    "firstNodeIndex": 0,
+    "nodes": [
+      {
+        "type": "org.thingsboard.rule.engine.profile.TbDeviceProfileNode",
+        "name": "Device Profile Node",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "persistAlarmRulesState": false,
+          "fetchAlarmRulesStateOnStart": false
+        },
+        "additionalInfo": {
+          "description": "Không thêm Alarm rules trong profile: alarm sẽ trùng",
+          "layoutX": 300,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbMsgTypeSwitchNode",
+        "name": "Message Type Switch",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "version": 0
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 550,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgTimeseriesNode",
+        "name": "Save Timeseries",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "defaultTTL": 0,
+          "skipLatestPersistence": false,
+          "useServerTs": false
+        },
+        "additionalInfo": {
+          "description": "Bắt buộc: thiếu node này dashboard trống",
+          "layoutX": 850,
+          "layoutY": 50
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgAttributesNode",
+        "name": "Save Client Attributes",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scope": "CLIENT_SCOPE",
+          "notifyDevice": false,
+          "sendAttributesUpdatedNotification": false,
+          "updateAttributesOnlyOnValueChange": true
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 850,
+          "layoutY": 150
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
+        "name": "Originator attributes",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "tellFailureIfAbsent": false,
+          "fetchToData": false,
+          "clientAttributeNames": [],
+          "sharedAttributeNames": [
+            "temp_cold",
+            "temp_warm",
+            "temp_hot",
+            "hum_high",
+            "hum_low",
+            "hyst_temp",
+            "hyst_hum",
+            "soil_dry",
+            "soil_target",
+            "pump_pulse_s",
+            "pump_soak_s",
+            "pump_max_pulses",
+            "pump_budget_s",
+            "auto_enabled"
+          ],
+          "serverAttributeNames": [],
+          "latestTsKeyNames": [],
+          "getLatestValueWithTs": false
+        },
+        "additionalInfo": {
+          "description": "14 shared attribute nhà kính vào metadata (shared_*)",
+          "layoutX": 850,
+          "layoutY": 300
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "gh_decision",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// 10_gh_climate_decision.js — Node \"Script\" (Transformation): tính mái/quạt/sưởi mong muốn, gắn msg.gh_*\nvar a = metadata.shared_temp_cold;\nvar cold = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 18;\na = metadata.shared_temp_warm;\nvar warm = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 28;\na = metadata.shared_temp_hot;\nvar hot = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 32;\na = metadata.shared_hum_high;\nvar humHigh = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 85;\na = metadata.shared_hum_low;\nvar humLow = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 50;\na = metadata.shared_hyst_temp;\nvar hT = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 1.5;\na = metadata.shared_hyst_hum;\nvar hH = (a != null && (\"\" + a) != \"\") ? parseFloat(\"\" + a) : 5;\na = metadata.shared_auto_enabled;\nvar autoText = (a != null) ? (\"\" + a).toLowerCase() : \"true\";\nvar autoOn = !(autoText == \"false\" || autoText == \"0\");\n\n// NaN != NaN, nên (x == x) là cách kiểm NaN của JS.\nvar paramsOk = (cold == cold && warm == warm && hot == hot && humHigh == humHigh &&\n                humLow == humLow && hT == hT && hH == hH &&\n                cold < warm && warm < hot && humLow < humHigh && hT > 0 && hH > 0);\nvar hasState = (msg.roof_state != null && msg.fan_state != null && msg.heater_state != null);\n\n// Trạng thái thực tế do Node M gửi kèm (RuleChain không nhớ trạng thái).\nvar roof = (\"\" + msg.roof_state) == \"true\";\nvar fan = (\"\" + msg.fan_state) == \"true\";\nvar heater = (\"\" + msg.heater_state) == \"true\";\n\nvar wantRoof = roof;\nvar wantFan = fan;\nvar wantHeater = heater;\n\nif (autoOn && paramsOk && hasState) {\n  // Rỗng hoặc không phải số (NaN) cũng coi như thiếu số đo.\n  var t = 0;\n  var hasTemp = (msg.temperature != null && (\"\" + msg.temperature) != \"\");\n  if (hasTemp) {\n    t = parseFloat(\"\" + msg.temperature);\n    hasTemp = (t == t);\n  }\n  var h = 0;\n  var hasHum = (msg.humidity != null && (\"\" + msg.humidity) != \"\");\n  if (hasHum) {\n    h = parseFloat(\"\" + msg.humidity);\n    hasHum = (h == h);\n  }\n  if (!hasTemp) {\n    wantHeater = false;                 // DHT20 lỗi: tắt sưởi cho an toàn, giữ cửa/quạt\n  } else {\n    var dryLimit = roof ? humLow - hH : humLow;\n    var zone = \"normal\";\n    if (t < cold || (heater && t < cold + hT)) {\n      zone = \"cold\";\n    } else if (t > hot || (fan && t > hot - hT)) {\n      zone = \"hot\";\n    } else if (hasHum && h < dryLimit) {\n      zone = \"dry\";\n    } else if (hasHum && (h > humHigh || (fan && h > humHigh - hH))) {\n      zone = \"humid\";\n    } else if (t > warm || (roof && t > warm - hT)) {\n      zone = \"warm\";\n    }\n    wantHeater = (zone == \"cold\");\n    wantRoof = (zone == \"hot\" || zone == \"humid\" || zone == \"warm\");\n    wantFan = (zone == \"hot\" || zone == \"humid\");\n  }\n}\n\nmsg.gh_roof = wantRoof;\nmsg.gh_fan = wantFan;\nmsg.gh_heater = wantHeater;\nmsg.gh_changed = (wantRoof != roof || wantFan != fan || wantHeater != heater);\nreturn { msg: msg, metadata: metadata, msgType: msgType };\n",
+          "tbelScript": "// 10_gh_climate_decision.js — Node \"Script\" (Transformation): tính mái/quạt/sưởi mong muốn, gắn msg.gh_*\nvar a = metadata.shared_temp_cold;\nvar cold = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 18;\na = metadata.shared_temp_warm;\nvar warm = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 28;\na = metadata.shared_temp_hot;\nvar hot = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 32;\na = metadata.shared_hum_high;\nvar humHigh = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 85;\na = metadata.shared_hum_low;\nvar humLow = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 50;\na = metadata.shared_hyst_temp;\nvar hT = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 1.5;\na = metadata.shared_hyst_hum;\nvar hH = (a != null && (\"\" + a) != \"\") ? parseDouble(\"\" + a) : 5;\na = metadata.shared_auto_enabled;\nvar autoText = (a != null) ? (\"\" + a).toLowerCase() : \"true\";\nvar autoOn = !(autoText == \"false\" || autoText == \"0\");\n\n// NaN != NaN, nên (x == x) là cách kiểm NaN của JS.\nvar paramsOk = (cold == cold && warm == warm && hot == hot && humHigh == humHigh &&\n                humLow == humLow && hT == hT && hH == hH &&\n                cold < warm && warm < hot && humLow < humHigh && hT > 0 && hH > 0);\nvar hasState = (msg.roof_state != null && msg.fan_state != null && msg.heater_state != null);\n\n// Trạng thái thực tế do Node M gửi kèm (RuleChain không nhớ trạng thái).\nvar roof = (\"\" + msg.roof_state) == \"true\";\nvar fan = (\"\" + msg.fan_state) == \"true\";\nvar heater = (\"\" + msg.heater_state) == \"true\";\n\nvar wantRoof = roof;\nvar wantFan = fan;\nvar wantHeater = heater;\n\nif (autoOn && paramsOk && hasState) {\n  // Rỗng hoặc không phải số (NaN) cũng coi như thiếu số đo.\n  var t = 0;\n  var hasTemp = (msg.temperature != null && (\"\" + msg.temperature) != \"\");\n  if (hasTemp) {\n    t = parseDouble(\"\" + msg.temperature);\n    hasTemp = (t == t);\n  }\n  var h = 0;\n  var hasHum = (msg.humidity != null && (\"\" + msg.humidity) != \"\");\n  if (hasHum) {\n    h = parseDouble(\"\" + msg.humidity);\n    hasHum = (h == h);\n  }\n  if (!hasTemp) {\n    wantHeater = false;                 // DHT20 lỗi: tắt sưởi cho an toàn, giữ cửa/quạt\n  } else {\n    var dryLimit = roof ? humLow - hH : humLow;\n    var zone = \"normal\";\n    if (t < cold || (heater && t < cold + hT)) {\n      zone = \"cold\";\n    } else if (t > hot || (fan && t > hot - hT)) {\n      zone = \"hot\";\n    } else if (hasHum && h < dryLimit) {\n      zone = \"dry\";\n    } else if (hasHum && (h > humHigh || (fan && h > humHigh - hH))) {\n      zone = \"humid\";\n    } else if (t > warm || (roof && t > warm - hT)) {\n      zone = \"warm\";\n    }\n    wantHeater = (zone == \"cold\");\n    wantRoof = (zone == \"hot\" || zone == \"humid\" || zone == \"warm\");\n    wantFan = (zone == \"hot\" || zone == \"humid\");\n  }\n}\n\nmsg.gh_roof = wantRoof;\nmsg.gh_fan = wantFan;\nmsg.gh_heater = wantHeater;\nmsg.gh_changed = (wantRoof != roof || wantFan != fan || wantHeater != heater);\nreturn { msg: msg, metadata: metadata, msgType: msgType };\n"
+        },
+        "additionalInfo": {
+          "description": "10_gh_climate_decision.js",
+          "layoutX": 1150,
+          "layoutY": 220
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "gh_changed",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// 11_gh_filter_changed.js — Node \"Script\" (Filter): chỉ đi tiếp khi msg.gh_changed\nreturn (\"\" + msg.gh_changed) == \"true\";\n",
+          "tbelScript": "// 11_gh_filter_changed.js — Node \"Script\" (Filter): chỉ đi tiếp khi msg.gh_changed\nreturn (\"\" + msg.gh_changed) == \"true\";\n"
+        },
+        "additionalInfo": {
+          "description": "11_gh_filter_changed.js",
+          "layoutX": 1450,
+          "layoutY": 220
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "gh_rpc",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// 12_gh_transform_rpc_climate.js — Node \"Script\" (Transformation): đổi msg thành RPC setClimate\nvar newMsg = {\n  \"method\": \"setClimate\",\n  \"params\": {\n    \"fan\": (\"\" + msg.gh_fan) == \"true\",\n    \"roof\": (\"\" + msg.gh_roof) == \"true\",\n    \"heater\": (\"\" + msg.gh_heater) == \"true\"\n  }\n};\nreturn { msg: newMsg, metadata: metadata, msgType: msgType };\n",
+          "tbelScript": "// 12_gh_transform_rpc_climate.js — Node \"Script\" (Transformation): đổi msg thành RPC setClimate\nvar newMsg = {\n  \"method\": \"setClimate\",\n  \"params\": {\n    \"fan\": (\"\" + msg.gh_fan) == \"true\",\n    \"roof\": (\"\" + msg.gh_roof) == \"true\",\n    \"heater\": (\"\" + msg.gh_heater) == \"true\"\n  }\n};\nreturn { msg: newMsg, metadata: metadata, msgType: msgType };\n"
+        },
+        "additionalInfo": {
+          "description": "12_gh_transform_rpc_climate.js",
+          "layoutX": 1750,
+          "layoutY": 220
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "RPC call request",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "timeoutInSeconds": 60
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 2050,
+          "layoutY": 220
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "high_temperature_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// High temperature (create): temperature > 38\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseFloat(\"\" + msg.temperature) > 38);\n",
+          "tbelScript": "// High temperature (create): temperature > 38\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseDouble(\"\" + msg.temperature) > 38);\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo High temperature (CRITICAL)",
+          "layoutX": 1150,
+          "layoutY": 460
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: High temperature",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High temperature",
+          "severity": "CRITICAL",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 460
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "high_temperature_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// High temperature (clear): temperature < 36\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseFloat(\"\" + msg.temperature) < 36);\n",
+          "tbelScript": "// High temperature (clear): temperature < 36\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseDouble(\"\" + msg.temperature) < 36);\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa High temperature",
+          "layoutX": 1150,
+          "layoutY": 550
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: High temperature",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High temperature",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 550
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "low_temperature_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Low temperature (create): temperature < 12\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseFloat(\"\" + msg.temperature) < 12);\n",
+          "tbelScript": "// Low temperature (create): temperature < 12\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseDouble(\"\" + msg.temperature) < 12);\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo Low temperature (CRITICAL)",
+          "layoutX": 1150,
+          "layoutY": 640
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: Low temperature",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Low temperature",
+          "severity": "CRITICAL",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 640
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "low_temperature_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Low temperature (clear): temperature > 14\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseFloat(\"\" + msg.temperature) > 14);\n",
+          "tbelScript": "// Low temperature (clear): temperature > 14\nreturn (msg.temperature != null && (\"\" + msg.temperature) != \"\" && parseDouble(\"\" + msg.temperature) > 14);\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa Low temperature",
+          "layoutX": 1150,
+          "layoutY": 730
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: Low temperature",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Low temperature",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"temperature\": msg.temperature};\n",
+          "alarmDetailsBuildTbel": "return {\"temperature\": msg.temperature};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 730
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "high_humidity_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// High humidity (create): humidity > 95\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseFloat(\"\" + msg.humidity) > 95);\n",
+          "tbelScript": "// High humidity (create): humidity > 95\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseDouble(\"\" + msg.humidity) > 95);\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo High humidity (MAJOR)",
+          "layoutX": 1150,
+          "layoutY": 820
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: High humidity",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High humidity",
+          "severity": "MAJOR",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"humidity\": msg.humidity};\n",
+          "alarmDetailsBuildTbel": "return {\"humidity\": msg.humidity};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 820
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "high_humidity_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// High humidity (clear): humidity < 90\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseFloat(\"\" + msg.humidity) < 90);\n",
+          "tbelScript": "// High humidity (clear): humidity < 90\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseDouble(\"\" + msg.humidity) < 90);\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa High humidity",
+          "layoutX": 1150,
+          "layoutY": 910
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: High humidity",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "High humidity",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"humidity\": msg.humidity};\n",
+          "alarmDetailsBuildTbel": "return {\"humidity\": msg.humidity};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 910
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "low_humidity_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Low humidity (create): humidity < 40\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseFloat(\"\" + msg.humidity) < 40);\n",
+          "tbelScript": "// Low humidity (create): humidity < 40\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseDouble(\"\" + msg.humidity) < 40);\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo Low humidity (MAJOR)",
+          "layoutX": 1150,
+          "layoutY": 1000
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: Low humidity",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Low humidity",
+          "severity": "MAJOR",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"humidity\": msg.humidity};\n",
+          "alarmDetailsBuildTbel": "return {\"humidity\": msg.humidity};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1000
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "low_humidity_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Low humidity (clear): humidity > 45\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseFloat(\"\" + msg.humidity) > 45);\n",
+          "tbelScript": "// Low humidity (clear): humidity > 45\nreturn (msg.humidity != null && (\"\" + msg.humidity) != \"\" && parseDouble(\"\" + msg.humidity) > 45);\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa Low humidity",
+          "layoutX": 1150,
+          "layoutY": 1090
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: Low humidity",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Low humidity",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"humidity\": msg.humidity};\n",
+          "alarmDetailsBuildTbel": "return {\"humidity\": msg.humidity};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1090
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "dry_soil_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Dry soil (create): soil_moisture < 20, bỏ qua khi soil_link == false\nreturn (msg.soil_moisture != null && (\"\" + msg.soil_moisture) != \"\" && (msg.soil_link == null || (\"\" + msg.soil_link) != \"false\") && parseFloat(\"\" + msg.soil_moisture) < 20);\n",
+          "tbelScript": "// Dry soil (create): soil_moisture < 20, bỏ qua khi soil_link == false\nreturn (msg.soil_moisture != null && (\"\" + msg.soil_moisture) != \"\" && (msg.soil_link == null || (\"\" + msg.soil_link) != \"false\") && parseDouble(\"\" + msg.soil_moisture) < 20);\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo Dry soil (MAJOR)",
+          "layoutX": 1150,
+          "layoutY": 1180
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: Dry soil",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Dry soil",
+          "severity": "MAJOR",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"soil_moisture\": msg.soil_moisture};\n",
+          "alarmDetailsBuildTbel": "return {\"soil_moisture\": msg.soil_moisture};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1180
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "dry_soil_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Dry soil (clear): soil_moisture > 25, bỏ qua khi soil_link == false\nreturn (msg.soil_moisture != null && (\"\" + msg.soil_moisture) != \"\" && (msg.soil_link == null || (\"\" + msg.soil_link) != \"false\") && parseFloat(\"\" + msg.soil_moisture) > 25);\n",
+          "tbelScript": "// Dry soil (clear): soil_moisture > 25, bỏ qua khi soil_link == false\nreturn (msg.soil_moisture != null && (\"\" + msg.soil_moisture) != \"\" && (msg.soil_link == null || (\"\" + msg.soil_link) != \"false\") && parseDouble(\"\" + msg.soil_moisture) > 25);\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa Dry soil",
+          "layoutX": 1150,
+          "layoutY": 1270
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: Dry soil",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Dry soil",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"soil_moisture\": msg.soil_moisture};\n",
+          "alarmDetailsBuildTbel": "return {\"soil_moisture\": msg.soil_moisture};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1270
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "irrigation_fault_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Irrigation fault (create): irrigation_fault == true\nreturn (msg.irrigation_fault != null && (\"\" + msg.irrigation_fault) == \"true\");\n",
+          "tbelScript": "// Irrigation fault (create): irrigation_fault == true\nreturn (msg.irrigation_fault != null && (\"\" + msg.irrigation_fault) == \"true\");\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo Irrigation fault (CRITICAL)",
+          "layoutX": 1150,
+          "layoutY": 1360
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: Irrigation fault",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Irrigation fault",
+          "severity": "CRITICAL",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"irrigation_fault\": msg.irrigation_fault};\n",
+          "alarmDetailsBuildTbel": "return {\"irrigation_fault\": msg.irrigation_fault};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1360
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "irrigation_fault_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Irrigation fault (clear): irrigation_fault == false\nreturn (msg.irrigation_fault != null && (\"\" + msg.irrigation_fault) == \"false\");\n",
+          "tbelScript": "// Irrigation fault (clear): irrigation_fault == false\nreturn (msg.irrigation_fault != null && (\"\" + msg.irrigation_fault) == \"false\");\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa Irrigation fault",
+          "layoutX": 1150,
+          "layoutY": 1450
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: Irrigation fault",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Irrigation fault",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"irrigation_fault\": msg.irrigation_fault};\n",
+          "alarmDetailsBuildTbel": "return {\"irrigation_fault\": msg.irrigation_fault};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1450
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "soil_sensor_offline_create",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Soil sensor offline (create): soil_link == false\nreturn (msg.soil_link != null && (\"\" + msg.soil_link) == \"false\");\n",
+          "tbelScript": "// Soil sensor offline (create): soil_link == false\nreturn (msg.soil_link != null && (\"\" + msg.soil_link) == \"false\");\n"
+        },
+        "additionalInfo": {
+          "description": "Tạo Soil sensor offline (WARNING)",
+          "layoutX": 1150,
+          "layoutY": 1540
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "Create alarm: Soil sensor offline",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Soil sensor offline",
+          "severity": "WARNING",
+          "propagate": false,
+          "propagateToOwner": false,
+          "propagateToTenant": false,
+          "relationTypes": [],
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "dynamicSeverity": false,
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"soil_link\": msg.soil_link};\n",
+          "alarmDetailsBuildTbel": "return {\"soil_link\": msg.soil_link};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1540
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "soil_sensor_offline_clear",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "jsScript": "// Soil sensor offline (clear): soil_link == true\nreturn (msg.soil_link != null && (\"\" + msg.soil_link) == \"true\");\n",
+          "tbelScript": "// Soil sensor offline (clear): soil_link == true\nreturn (msg.soil_link != null && (\"\" + msg.soil_link) == \"true\");\n"
+        },
+        "additionalInfo": {
+          "description": "Xóa Soil sensor offline",
+          "layoutX": 1150,
+          "layoutY": 1630
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "Clear alarm: Soil sensor offline",
+        "debugMode": false,
+        "singletonMode": false,
+        "configurationVersion": 0,
+        "configuration": {
+          "alarmType": "Soil sensor offline",
+          "scriptLang": "TBEL",
+          "alarmDetailsBuildJs": "return {\"soil_link\": msg.soil_link};\n",
+          "alarmDetailsBuildTbel": "return {\"soil_link\": msg.soil_link};\n"
+        },
+        "additionalInfo": {
+          "description": "",
+          "layoutX": 1450,
+          "layoutY": 1630
+        }
+      }
+    ],
+    "connections": [
+      {
+        "fromIndex": 0,
+        "toIndex": 1,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 2,
+        "type": "Post telemetry"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 3,
+        "type": "Post attributes"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 4,
+        "type": "Post telemetry"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 8,
+        "type": "RPC Request to Device"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 5,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 5,
+        "toIndex": 6,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 6,
+        "toIndex": 7,
+        "type": "True"
+      },
+      {
+        "fromIndex": 7,
+        "toIndex": 8,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 9,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 9,
+        "toIndex": 10,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 11,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 11,
+        "toIndex": 12,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 13,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 13,
+        "toIndex": 14,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 15,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 15,
+        "toIndex": 16,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 17,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 17,
+        "toIndex": 18,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 19,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 19,
+        "toIndex": 20,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 21,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 21,
+        "toIndex": 22,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 23,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 23,
+        "toIndex": 24,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 25,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 25,
+        "toIndex": 26,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 27,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 27,
+        "toIndex": 28,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 29,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 29,
+        "toIndex": 30,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 31,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 31,
+        "toIndex": 32,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 33,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 33,
+        "toIndex": 34,
+        "type": "True"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 35,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 35,
+        "toIndex": 36,
+        "type": "True"
+      }
+    ],
+    "ruleChainConnections": null
+  }
+}

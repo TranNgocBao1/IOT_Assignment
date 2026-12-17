@@ -1,6 +1,10 @@
-# Bảng phân vùng flash cho Node M — 2 slot OTA (dành cho flash 4 MB trở lên)
-# app0 đang chạy thì OTA ghi vào app1 và ngược lại; otadata lưu slot nào được boot.
-# TODO[M6-A]: nếu YoloUNO có flash 8/16 MB có thể tăng kích thước app0/app1.
+# Bang phan vung flash cho Node M - 2 slot OTA (danh cho flash 4 MB tro len)
+# app0 dang chay thi OTA ghi vao app1 va nguoc lai; otadata luu slot nao duoc boot.
+# GIA DINH flash >= 4 MB nen bang nay chay tren moi YoloUNO. Moi slot 1.875 MB, firmware
+# hien ~1.2 MB (xem "Flash:" khi build). Neu firmware vuot slot va board co 8/16 MB flash
+# thi tang app0/app1 (2 slot phai BANG nhau, offset can 0x10000).
+# CHI DUNG ASCII trong file nay: PlatformIO doc CSV bang bang ma cua Windows (cp1252),
+# chu tieng Viet co dau co the lam buoc checkprogsize bao UnicodeDecodeError.
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x5000
 otadata,  data, ota,     0xe000,   0x2000

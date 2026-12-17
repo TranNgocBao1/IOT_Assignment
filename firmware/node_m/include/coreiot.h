@@ -1,7 +1,4 @@
-// =============================================================================
 // coreiot.h — Kết nối MQTT tới CoreIOT (ThingsBoard): telemetry, RPC, attributes
-// Module M4 (T11), dùng lại ở M5 (T12/T13) và M6 (T14)
-// =============================================================================
 #pragma once
 #include <Arduino.h>
 

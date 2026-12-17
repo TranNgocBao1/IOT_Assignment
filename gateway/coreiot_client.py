@@ -1,24 +1,9 @@
-"""
-coreiot_client.py — Kết nối MQTT của gateway tới CoreIOT (module M7, Bạn B).
-
-Gateway là một device riêng tên "air-gateway" trên CoreIOT (token riêng).
-  - Gửi telemetry tổng hợp:  v1/devices/me/telemetry
-      payload dạng có timestamp: {"ts": 1700000060000, "values": {...}}
-  - Nhận RPC:                v1/devices/me/rpc/request/+   ({"method":"setFan","params":true})
-  - Trả lời RPC:             v1/devices/me/rpc/response/{id}
-
-Thuật toán / kỹ thuật:
-  - paho-mqtt chạy vòng mạng ở luồng nền (loop_start) và TỰ kết nối lại
-    (reconnect_delay_set: backoff 1 s -> 30 s).
-  - Gửi qua hàng đợi: luôn push vào OfflineQueue trước, rồi flush() gửi lần lượt
-    khi đang kết nối => cùng một đường đi cho cả lúc có mạng và lúc mất mạng.
-  - RPC xử lý bằng hàm callback do gateway.py truyền vào (dependency injection),
-    nên file này không cần biết Node M là gì.
-"""
+"""coreiot_client.py — Kết nối MQTT của gateway tới CoreIOT."""
 from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import Callable
 
 import paho.mqtt.client as mqtt
@@ -31,6 +16,7 @@ log = logging.getLogger("coreiot")
 TOPIC_TELEMETRY = "v1/devices/me/telemetry"
 TOPIC_RPC_REQ = "v1/devices/me/rpc/request/+"
 TOPIC_RPC_RESP = "v1/devices/me/rpc/response/{}"
+PUBACK_TIMEOUT_S = 5
 
 RpcHandler = Callable[[str, object], dict]   # (method, params) -> dict trả lời
 
@@ -40,7 +26,9 @@ class CoreIotClient:
         self.queue = queue
         self.rpc_handler = rpc_handler
         self.connected = False
-        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="air-gateway-py")
+        # flush() có thể được gọi từ nhiều chỗ; khóa để 2 lần flush không gửi trùng 1 lô.
+        self._flush_lock = threading.Lock()
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="climate-gateway-py")
         # ThingsBoard: username = access token, không có password
         self.client.username_pw_set(config.GATEWAY_TOKEN)
         self.client.on_connect = self._on_connect
@@ -56,8 +44,9 @@ class CoreIotClient:
         self.client.loop_start()
 
     def stop(self) -> None:
-        self.client.loop_stop()
+        # disconnect() trước khi dừng vòng mạng để gói DISCONNECT kịp gửi đi (ngắt gọn).
         self.client.disconnect()
+        self.client.loop_stop()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code != 0:
@@ -65,7 +54,8 @@ class CoreIotClient:
             return
         self.connected = True
         log.info("da ket noi CoreIOT")
-        # TODO[M7-B]: client.subscribe(TOPIC_RPC_REQ, qos=1)
+        # Subscribe lại mỗi lần kết nối: phiên mới (clean session) không nhớ subscription cũ.
+        client.subscribe(TOPIC_RPC_REQ, qos=1)
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties):
         self.connected = False
@@ -84,30 +74,43 @@ class CoreIotClient:
         method = req.get("method", "")
         params = req.get("params")
         log.info("RPC %s %s", method, params)
-        # TODO[M7-B]:
-        #   resp = self.rpc_handler(method, params)
-        #   client.publish(TOPIC_RPC_RESP.format(req_id), json.dumps(resp), qos=1)
-        # Lưu ý: callback này chạy trong luồng MQTT; rpc_handler gọi HTTP tới Node M
-        # (có timeout 3 s) nên vẫn chấp nhận được. Nếu muốn chặt chẽ, đẩy vào queue.Queue.
-        _ = (req_id, method, params)
+        try:
+            resp = self.rpc_handler(method, params)
+        except Exception as e:  # lỗi trong handler không được làm chết luồng MQTT
+            log.exception("RPC %s loi", method)
+            resp = {"error": str(e)}
+        client.publish(TOPIC_RPC_RESP.format(req_id), json.dumps(resp), qos=1)
 
     # ---------------------------------------------------------------- gửi
     def send_telemetry(self, item: dict) -> None:
-        """item = {"ts": ms, "values": {...}}. Luôn vào hàng đợi rồi flush."""
+        """item = {"ts": ms, "values": {...}}."""
         self.queue.push(item)
         self.flush()
 
     def flush(self, batch: int = 50) -> int:
-        """Gửi bù các phần tử đang chờ. Trả số phần tử đã gửi."""
+        """Gửi bù các phần tử đang chờ."""
         if not self.connected:
             return 0
         sent = 0
-        # TODO[M7-B]:
-        #   while True:
-        #       items = self.queue.peek_batch(batch)
-        #       if not items: break
-        #       # ThingsBoard nhận được mảng [{"ts":..,"values":..}, ...] trong 1 lần publish
-        #       info = self.client.publish(TOPIC_TELEMETRY, json.dumps(items), qos=1)
-        #       if info.rc != mqtt.MQTT_ERR_SUCCESS: break
-        #       self.queue.ack(len(items)); sent += len(items)
+        with self._flush_lock:
+            while self.connected:
+                items = self.queue.peek_batch(batch)
+                if not items:
+                    break
+                # ThingsBoard nhận được mảng [{"ts":..,"values":..}, ...] trong 1 lần publish
+                info = self.client.publish(TOPIC_TELEMETRY, json.dumps(items), qos=1)
+                if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                    break
+                try:
+                    info.wait_for_publish(timeout=PUBACK_TIMEOUT_S)
+                except (RuntimeError, ValueError) as e:
+                    log.warning("gui bu that bai: %s", e)
+                    break
+                if not info.is_published():
+                    log.warning("chua nhan PUBACK, giu %d phan tu de gui lai", len(items))
+                    break
+                self.queue.ack(len(items))
+                sent += len(items)
+        if sent:
+            log.info("da gui %d phan tu len CoreIOT (con %d trong hang doi)", sent, len(self.queue))
         return sent

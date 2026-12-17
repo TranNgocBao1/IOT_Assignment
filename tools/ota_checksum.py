@@ -1,15 +1,4 @@
-"""
-ota_checksum.py — In kích thước và SHA-256 của file firmware .bin (module M6, Bạn B).
-
-Dùng để đối chiếu với checksum CoreIOT tự tính khi upload gói OTA, và để ghi
-vào báo cáo.
-
-Chạy:
-    python ota_checksum.py ../firmware/node_m/.pio/build/yolo_uno/firmware.bin
-
-Thuật toán: băm SHA-256 theo khối 64 KB (đọc từng phần, không nạp cả file vào RAM)
-— giống cách Node M băm tăng dần từng chunk khi nhận OTA.
-"""
+"""ota_checksum.py — In kích thước và SHA-256 của file firmware .bin."""
 import hashlib
 import sys
 from pathlib import Path

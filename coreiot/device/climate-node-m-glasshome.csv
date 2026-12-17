@@ -1,0 +1,2 @@
+name,type,temp_cold,temp_warm,temp_hot,hum_high,hum_low,hyst_temp,hyst_hum,soil_dry,soil_target,pump_pulse_s,pump_soak_s,pump_max_pulses,pump_budget_s,auto_enabled
+climate-node-m,glass-home-profile,18,28,32,85,50,1.5,5,35,60,5,30,6,120,true
